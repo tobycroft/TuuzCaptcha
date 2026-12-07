@@ -1,6 +1,6 @@
 # TuuzCaptcha
 
-think-captcha（PHP）的 Go 移植版验证码类库。
+本库移植自 think-captcha（ThinkPHP）、TuuzGoWeb 与 AOSSTP8 的验证码实现，提供统一、开箱即用的 Go 版验证码类库。
 
 - 支持字母数字、中文、算术三种经典验证码
 - 支持动态视觉密码学（时间积分）验证码：GIF 多帧叠加还原文字
