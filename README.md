@@ -125,16 +125,18 @@ img, _ := c.CreateAPI(value) // "data:image/png;base64,..."
 <details>
 <summary>动态视觉密码学验证码（时间积分）</summary>
 
-开启 `Dynamic` 后，`Create`/`CreateAPI` 返回 GIF 动画。验证码文字被拆分为多帧“份额”，
-每一帧单独看只是残缺文字 + 噪声，人眼/浏览器通过帧的快速播放完成“时间积分”后即可辨认文字，
-从而有效对抗单帧截图 OCR。
+开启 `Dynamic` 后，`Create`/`CreateAPI` 返回 GIF 动画。验证码文字像素被拆分到多帧“份额”中，
+**默认每个文字像素仅在一帧出现**，单帧截图只露出稀疏散点（无法辨认），人眼/浏览器通过帧的
+快速播放完成“时间积分”后即可辨认文字，从而有效对抗单帧截图 OCR。
 
 ```go
 c := captcha.New()
 c.Dynamic = true
 c.Frames = 6    // 帧数（默认 6）
 c.Fps = 40      // 播放帧率（默认 40）
-c.Visibility = 0.6 // 每个文字像素出现的帧比例（默认 0.6）
+// Visibility 默认 0 = 安全模式：每像素仅一帧出现，单帧不可见；
+// 如需更亮可调大（0~1），但会降低单帧隐蔽性
+// c.Visibility = 0.3
 
 value, key, _ := c.Generate()
 gif, _ := c.Create(value)        // 返回 GIF 字节流
@@ -263,7 +265,7 @@ c.Bg = []int{255, 255, 255}
 | Dynamic | false | 是否使用动态视觉密码学（时间积分）验证码 |
 | Frames | 6 | 时间积分帧数 |
 | Fps | 40 | 动画帧率 |
-| Visibility | 0.6 | 每个文字像素出现的帧比例（0~1） |
+| Visibility | 0 | 每个文字像素出现的帧比例（0~1）；0 为安全模式，每像素仅一帧出现，单帧截图不可见 |
 
 ## 辅助函数
 

@@ -455,12 +455,21 @@ func (c *Captcha) fps() int {
 	return 40
 }
 
-// visibility 返回每个文字像素出现在帧中的比例。
-func (c *Captcha) visibility() float64 {
+// shareCount 返回每个文字像素应出现的帧数 k。
+// Visibility 在 (0,1] 时按比例计算；否则（默认 0）采用安全模式 k=1，
+// 即每个文字像素仅在一帧中出现，保证单帧截图无法辨认文字。
+func (c *Captcha) shareCount(n int) int {
 	if c.Visibility > 0 && c.Visibility <= 1 {
-		return c.Visibility
+		k := int(math.Round(c.Visibility * float64(n)))
+		if k < 1 {
+			k = 1
+		}
+		if k > n {
+			k = n
+		}
+		return k
 	}
-	return 0.6
+	return 1
 }
 
 // createDynamic 生成动态视觉密码学（时间积分）验证码的 GIF 字节流。
@@ -527,18 +536,17 @@ func (c *Captcha) renderTextMask(value string) (*image.Gray, error) {
 }
 
 // buildShares 依据掩码图构建 N 帧时间份额，并加入随机噪声。
+//
+// 每个文字像素被分配到 k 帧中显示：默认（Visibility<=0）k=1，即每个像素仅在一帧
+// 中出现，单帧截图只露出约 1/N 的文字像素且随机散布，无法被单帧辨认；动画播放时
+// 人眼通过视觉暂留叠加各帧还原完整文字。手动调大 Visibility 可提高单帧像素占比
+// （更亮），但会降低单帧隐蔽性。
 func (c *Captcha) buildShares(mask *image.Gray) []*image.Gray {
 	n := c.frameCount()
 	b := mask.Bounds()
 	w, h := b.Dx(), b.Dy()
 
-	k := int(math.Round(c.visibility() * float64(n)))
-	if k < 1 {
-		k = 1
-	}
-	if k > n {
-		k = n
-	}
+	k := c.shareCount(n)
 
 	// 每个文字像素分配一个随机相位，保证其在恰好 k 帧中可见。
 	rng := mrand.New(mrand.NewSource(time.Now().UnixNano()))

@@ -40,7 +40,9 @@ type Config struct {
 	Frames int
 	// Fps 动画帧率（默认 40）
 	Fps int
-	// Visibility 每个文字像素在多少比例的帧中出现（0~1，默认 0.6）
+	// Visibility 每个文字像素在多少比例的帧中出现（0~1）。
+	// 设为 0（默认）时采用安全模式：每个文字像素仅在一帧中出现，单帧截图无法辨认，
+	// 仅在动画播放时通过视觉暂留还原文字；手动调大可提升亮度但会降低单帧隐蔽性。
 	Visibility float64
 }
 
@@ -72,6 +74,6 @@ func DefaultConfig() Config {
 		Dynamic:    false,
 		Frames:     6,
 		Fps:        40,
-		Visibility: 0.6,
+		Visibility: 0,
 	}
 }

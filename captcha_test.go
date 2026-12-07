@@ -46,6 +46,40 @@ func countTextRevealed(mask, img image.Image) int {
 	return n
 }
 
+// grayAt 返回像素的灰度值（0~255）。
+func grayAt(img image.Image, x, y int) int {
+	r, g, b, _ := img.At(x, y).RGBA()
+	return (int(r>>8) + int(g>>8) + int(b>>8)) / 3
+}
+
+// countBelowThr 统计灰度值小于 thr 的像素数量。
+func countBelowThr(img image.Image, thr int) int {
+	b := img.Bounds()
+	n := 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if grayAt(img, x, y) < thr {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// countTextRevealedThr 统计掩码中的文字像素在目标图中灰度小于 thr 的数量。
+func countTextRevealedThr(mask, img image.Image, thr int) int {
+	b := mask.Bounds()
+	n := 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if grayAt(mask, x, y) < 128 && grayAt(img, x, y) < thr {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 func TestGenerateAndCheck(t *testing.T) {
 	c := New()
 
@@ -190,24 +224,61 @@ func TestDynamicFramesAndIntegrate(t *testing.T) {
 		t.Fatal("text mask is empty")
 	}
 
-	// 单帧应只包含部分文字像素（无法被单帧完整识别）
+	// 单帧应只露出少量文字像素（单帧截图无法辨认）
 	for i, fr := range frames {
 		revealed := countTextRevealed(mask, fr)
 		ratio := float64(revealed) / float64(textPixels)
-		if ratio > 0.9 {
+		if ratio > 0.4 {
 			t.Fatalf("frame %d reveals too much text: %.2f", i, ratio)
 		}
 	}
 
-	// 时间积分后应还原几乎全部文字像素
+	// 时间积分后应还原几乎全部文字像素（积分图为浅灰文字，用接近白色的阈值判定）
 	integrated := Integrate(frames)
 	if integrated == nil {
 		t.Fatal("integrated image is nil")
 	}
-	recovered := countTextRevealed(mask, integrated)
+	recovered := countTextRevealedThr(mask, integrated, 250)
 	ratio := float64(recovered) / float64(textPixels)
 	if ratio < 0.95 {
 		t.Fatalf("temporal integration recovered only %.2f of text", ratio)
+	}
+}
+
+// TestDynamicSingleFrameInvisible 验证默认配置下单帧截图不可见、动画可还原，
+// 且调高 Visibility 会使单帧露出更多文字（行为可调）。
+func TestDynamicSingleFrameInvisible(t *testing.T) {
+	recovery := func(c *Captcha) (float64, float64) {
+		value, _, _ := c.Generate()
+		mask, frames, _ := c.DynamicShares(value)
+		total := countDark(mask)
+		maxRatio := 0.0
+		for _, fr := range frames {
+			r := float64(countTextRevealed(mask, fr)) / float64(total)
+			if r > maxRatio {
+				maxRatio = r
+			}
+		}
+		rec := float64(countTextRevealedThr(mask, Integrate(frames), 250)) / float64(total)
+		return maxRatio, rec
+	}
+
+	secure := New()
+	secure.Dynamic = true
+	maxRatio, rec := recovery(secure)
+	if maxRatio > 0.4 {
+		t.Fatalf("default single frame reveals too much text: %.2f", maxRatio)
+	}
+	if rec < 0.95 {
+		t.Fatalf("default integration recovered only %.2f of text", rec)
+	}
+
+	bright := New()
+	bright.Dynamic = true
+	bright.Visibility = 0.9
+	maxRatio2, _ := recovery(bright)
+	if maxRatio2 < 0.7 {
+		t.Fatalf("high visibility should reveal most text per frame, got %.2f", maxRatio2)
 	}
 }
 
@@ -237,7 +308,8 @@ func TestCreateDynamicGIF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if countDark(integrated) == 0 {
+	// 积分后文字为浅灰（每个像素仅在部分帧亮起），用接近白色的阈值判定文字存在
+	if countBelowThr(integrated, 250) == 0 {
 		t.Fatal("integrated gif has no text")
 	}
 }
