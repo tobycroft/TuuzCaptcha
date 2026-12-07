@@ -331,12 +331,23 @@ func TestTextSimpleAndGifSimple(t *testing.T) {
 		t.Fatal("invalid text simple result")
 	}
 
-	gifURI, gifKey, err := GifSimple("text", false)
+	gifURI, gifKey, err := GifSimple("text", false, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(gifURI, "data:image/gif;base64,") || gifKey == "" {
 		t.Fatal("invalid gif simple result")
+	}
+
+	// 自定义竖条数量与逐帧字符停留时长均应正常生成
+	if _, _, err := GifAdvance("number", true, 8); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := GifCharacterSimple(500); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := GifCharacterAdvance(1000); err != nil {
+		t.Fatal(err)
 	}
 
 	advImg, code, err := TextAdvance("number")

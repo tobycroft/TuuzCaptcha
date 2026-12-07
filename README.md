@@ -215,12 +215,13 @@ img, code, err := captcha.TextAdvance("math") // *image.NRGBA, string
 
 ```go
 // 持久化（视觉暂留）GIF：单帧仅散布竖条，人眼通过视觉暂留还原答案
-uri, key, err := captcha.GifSimple("text", false) // typ: text / number / letters；fast 为 true 时帧间隔更短
-raw, code, err := captcha.GifAdvance("number", true)
+uri, key, err := captcha.GifSimple("text", false, 0) // typ: text / number / letters
+// fast 为 true 时帧间隔更短；strips 为每帧竖条数量，<=0 默认 4，可设为 6、8 等（均匀分布）
+raw, code, err := captcha.GifAdvance("number", true, 6)
 
 // 逐帧字符 GIF：每个字符一帧逐帧“跳入”视野
-uri, key, err := captcha.GifCharacterSimple()
-raw, code, err := captcha.GifCharacterAdvance()
+uri, key, err := captcha.GifCharacterSimple(1000) // delayMs 为每个字符停留时长(ms)，<=0 默认 1000，可设为 500 等
+raw, code, err := captcha.GifCharacterAdvance(500)
 ```
 
 > key 说明：文字 / GIF 的 `key` 为答案的 BCrypt 哈希，使用现有 `Check(code, key)` 校验；

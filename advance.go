@@ -23,12 +23,13 @@ func TextAdvance(typ string) (*image.NRGBA, string, error) {
 
 // GifAdvance 生成持久化（视觉暂留）GIF 验证码，返回 GIF 字节流与答案。
 // typ 支持 text / number / letters；fast 为 true 时帧间隔更短。
-func GifAdvance(typ string, fast bool) ([]byte, string, error) {
+// strips 为每帧散布的竖条数量（<=0 时默认 4，可设为 6、8 等，均匀分布）。
+func GifAdvance(typ string, fast bool, strips int) ([]byte, string, error) {
 	img, code, err := TextImage(typ)
 	if err != nil {
 		return nil, "", err
 	}
-	raw, err := GIFData(img, fast)
+	raw, err := GIFData(img, fast, strips)
 	if err != nil {
 		return nil, "", err
 	}
@@ -36,6 +37,7 @@ func GifAdvance(typ string, fast bool) ([]byte, string, error) {
 }
 
 // GifCharacterAdvance 生成逐帧字符 GIF 验证码，返回 GIF 字节流与答案。
-func GifCharacterAdvance() ([]byte, string, error) {
-	return RenderCharacterGIF()
+// delayMs 为每个字符的停留时长（毫秒，<=0 时默认 1000，可设为 500 等）。
+func GifCharacterAdvance(delayMs int) ([]byte, string, error) {
+	return RenderCharacterGIF(delayMs)
 }

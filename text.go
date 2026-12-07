@@ -143,13 +143,16 @@ func gifPalette() color.Palette {
 }
 
 // GIFData 复现 AOSSTP8 的持久化模式：将主图切成 6px 竖条，并在 8 帧中每帧散布
-// 4 条。人眼通过视觉暂留还原稳定答案，单帧仅显示散布的竖条。
-func GIFData(img *image.NRGBA, fast bool) ([]byte, error) {
+// strips 条竖条（<=0 时默认 4，可设为 6、8 等，竖条会均匀分布到各帧）。人眼通过
+// 视觉暂留还原稳定答案，单帧仅显示散布的竖条。
+func GIFData(img *image.NRGBA, fast bool, strips int) ([]byte, error) {
 	const (
-		columnWidth    = 6
-		frameCount     = 8
-		stripsPerFrame = 4
+		columnWidth = 6
+		frameCount  = 8
 	)
+	if strips <= 0 {
+		strips = 4
+	}
 	delay := 3 // 30ms，对应 gif.php 持久化模式 frameDelay
 	if fast {
 		delay = 2
@@ -163,7 +166,7 @@ func GIFData(img *image.NRGBA, fast bool) ([]byte, error) {
 	for f := 0; f < frameCount; f++ {
 		frame := image.NewPaletted(image.Rect(0, 0, w, h), pal)
 		stddraw.Draw(frame, frame.Bounds(), &image.Uniform{C: phpBackground}, image.Point{}, stddraw.Src)
-		for s := 0; s < stripsPerFrame; s++ {
+		for s := 0; s < strips; s++ {
 			col := (f + s*frameCount) % totalColumns
 			start := col * columnWidth
 			width := columnWidth
@@ -195,13 +198,14 @@ func PNGData(img image.Image) ([]byte, error) {
 }
 
 // RenderPersistenceGIF 生成持久化（视觉暂留）验证码 GIF：绘制一张完整主图后
-// 切成竖条散布到各帧。返回 GIF 字节流与答案。
-func RenderPersistenceGIF() ([]byte, string, error) {
+// 切成竖条散布到各帧。strips 为每帧散布的竖条数量（<=0 时默认 4，可设为 6、8 等）。
+// 返回 GIF 字节流与答案。
+func RenderPersistenceGIF(strips int) ([]byte, string, error) {
 	img, code, err := TextImage("text")
 	if err != nil {
 		return nil, "", err
 	}
-	raw, err := GIFData(img, false)
+	raw, err := GIFData(img, false, strips)
 	if err != nil {
 		return nil, "", err
 	}
@@ -210,8 +214,16 @@ func RenderPersistenceGIF() ([]byte, string, error) {
 
 // RenderCharacterGIF 复现 AOSSTP8 的 GifCaptcha "character" 模式：生成 4 位
 // 数字+大写字母答案，逐帧绘制一个字符（每帧各自带噪声、正弦曲线、随机深色
-// 墨色与随机 TTF），100ms 循环播放，字符逐帧“跳入”视野。返回 GIF 字节流与答案。
-func RenderCharacterGIF() ([]byte, string, error) {
+// 墨色与随机 TTF），字符逐帧“跳入”视野。delayMs 为每个字符的停留时长（毫秒，
+// <=0 时默认 1000，可设为 500 等）。返回 GIF 字节流与答案。
+func RenderCharacterGIF(delayMs int) ([]byte, string, error) {
+	if delayMs <= 0 {
+		delayMs = 1000
+	}
+	delay := delayMs / 10 // GIF 延迟单位为 1/100 秒
+	if delay < 1 {
+		delay = 1
+	}
 	r := newRand()
 	code := randomString(characterSet, 4)
 	chars := []rune(code)
@@ -240,7 +252,7 @@ func RenderCharacterGIF() ([]byte, string, error) {
 		quantised := image.NewPaletted(image.Rect(0, 0, textImageW, textImageH), pal)
 		stddraw.Draw(quantised, quantised.Bounds(), frameImg, image.Point{}, stddraw.Src)
 		anim.Image = append(anim.Image, quantised)
-		anim.Delay = append(anim.Delay, 10) // 100ms，对应 AOSSTP8 gif_character frameDelay
+		anim.Delay = append(anim.Delay, delay) // 每个字符停留 delayMs 毫秒
 		anim.Disposal = append(anim.Disposal, gif.DisposalNone)
 	}
 

@@ -109,8 +109,9 @@ func TextSimple(typ string) (string, string, error) {
 
 // GifSimple 生成持久化（视觉暂留）GIF 验证码，返回 data URI 与 BCrypt 校验 key。
 // key 可交给现有 Check(code, key) 校验。typ 支持 text / number / letters。
-func GifSimple(typ string, fast bool) (string, string, error) {
-	raw, code, err := GifAdvance(typ, fast)
+// strips 为每帧散布的竖条数量（<=0 时默认 4，可设为 6、8 等，均匀分布）。
+func GifSimple(typ string, fast bool, strips int) (string, string, error) {
+	raw, code, err := GifAdvance(typ, fast, strips)
 	if err != nil {
 		return "", "", err
 	}
@@ -122,9 +123,10 @@ func GifSimple(typ string, fast bool) (string, string, error) {
 }
 
 // GifCharacterSimple 生成逐帧字符 GIF 验证码，返回 data URI 与 BCrypt 校验 key。
-// key 可交给现有 Check(code, key) 校验。
-func GifCharacterSimple() (string, string, error) {
-	raw, code, err := GifCharacterAdvance()
+// key 可交给现有 Check(code, key) 校验。delayMs 为每个字符的停留时长（毫秒，
+// <=0 时默认 1000，可设为 500 等）。
+func GifCharacterSimple(delayMs int) (string, string, error) {
+	raw, code, err := GifCharacterAdvance(delayMs)
 	if err != nil {
 		return "", "", err
 	}
