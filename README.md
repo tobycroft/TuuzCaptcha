@@ -16,7 +16,48 @@
 go get github.com/tobycroft/TuuzCaptcha
 ```
 
+## 效果展示
+
+### 经典静态验证码（PNG）
+
+![经典静态验证码](doc/captcha.png)
+
+### 动态视觉密码学验证码（GIF，时间积分）
+
+![动态视觉密码学验证码](doc/dynamic.gif)
+
+### 中文点击验证码
+
+![中文点击验证码](doc/click.png)
+
+### 滑动验证码
+
+背景图：
+
+![滑动背景图](doc/slide_bg.png)
+
+滑块图：
+
+![滑块图](doc/slide_block.png)
+
+### 文字验证码
+
+![文字验证码](doc/text.png)
+
+### GIF 验证码
+
+持久化（视觉暂留）：
+
+![持久化 GIF](doc/gif_persistence.gif)
+
+逐帧字符：
+
+![逐帧字符 GIF](doc/gif_character.gif)
+
 ## 快速开始
+
+<details>
+<summary>经典验证码（字母数字 / 中文 / 算术）</summary>
 
 ```go
 package main
@@ -50,7 +91,7 @@ func main() {
 }
 ```
 
-### 算术验证码
+**算术验证码**
 
 ```go
 c := captcha.New()
@@ -60,7 +101,7 @@ value, key, _ := c.Generate() // value 形如 "12 + 34 = "
 png, _ := c.Create(value)
 ```
 
-### 中文验证码
+**中文验证码**
 
 ```go
 c := captcha.New()
@@ -70,7 +111,19 @@ value, key, _ := c.Generate()
 png, _ := c.Create(value)
 ```
 
-### 动态视觉密码学验证码（时间积分）
+**API 模式（返回 base64 data URI）**
+
+```go
+c := captcha.New()
+
+value, key, _ := c.Generate()
+img, _ := c.CreateAPI(value) // "data:image/png;base64,..."
+```
+
+</details>
+
+<details>
+<summary>动态视觉密码学验证码（时间积分）</summary>
 
 开启 `Dynamic` 后，`Create`/`CreateAPI` 返回 GIF 动画。验证码文字被拆分为多帧“份额”，
 每一帧单独看只是残缺文字 + 噪声，人眼/浏览器通过帧的快速播放完成“时间积分”后即可辨认文字，
@@ -96,31 +149,17 @@ integrated := captcha.Integrate(frames)       // 时间积分后的灰度图（�
 integrated2, _ := captcha.IntegrateGIF(gif)   // 直接对 GIF 字节流做积分
 ```
 
-### API 模式（返回 base64 data URI）
+</details>
 
-```go
-c := captcha.New()
-
-value, key, _ := c.Generate()
-img, _ := c.CreateAPI(value) // "data:image/png;base64,..."
-```
-
-## 点击 / 滑动 / 文字 / GIF 验证码
-
-除经典 `Generate` / `Create` 外，库还提供四类独立验证码生成器：中文点击、滑块拼图、
-文字图片、GIF 动画。每类都开放两套接口：
-
-- **advance（底层）**：返回原始图像或字节流，供需要高度定制（自定义编码、存储、校验）的调用方使用。
-- **simple（开箱即用）**：直接返回 data URI + 展示元信息 + 校验 key，配合对应的 `Check*` 函数即可完成闭环。
-
-### 中文点击验证码
+<details>
+<summary>中文点击验证码</summary>
 
 ```go
 // simple：直接返回可交付前端的 result 与校验 key
 result, key, err := captcha.ClickSimple()
-// result.Bg            背景图 data URI
-// result.Tip           提示语
-// result.TargetsCount  需依次点击的目标数量
+// result.Bg             背景图 data URI
+// result.Tip            提示语
+// result.TargetsCount   需依次点击的目标数量
 // result.BgWidth/Height 背景尺寸
 // key 保存到服务端会话，切勿返回给客户端
 
@@ -134,7 +173,10 @@ if captcha.CheckClick(clicks, key) {
 img, targets, tip, err := captcha.ClickAdvance() // *image.NRGBA, []ClickTarget, string
 ```
 
-### 滑动验证码
+</details>
+
+<details>
+<summary>滑动验证码</summary>
 
 ```go
 result, key, err := captcha.SlideSimple()
@@ -150,7 +192,10 @@ if captcha.CheckSlide(userX, key) { // 容差 ±4px
 bg, block, shape, err := captcha.SlideAdvance() // *image.NRGBA, *image.NRGBA, SlideShape
 ```
 
-### 文字验证码
+</details>
+
+<details>
+<summary>文字验证码</summary>
 
 ```go
 // simple
@@ -163,7 +208,10 @@ if captcha.Check("1234", key) {
 img, code, err := captcha.TextAdvance("math") // *image.NRGBA, string
 ```
 
-### GIF 验证码
+</details>
+
+<details>
+<summary>GIF 验证码</summary>
 
 ```go
 // 持久化（视觉暂留）GIF：单帧仅散布竖条，人眼通过视觉暂留还原答案
@@ -175,13 +223,13 @@ uri, key, err := captcha.GifCharacterSimple()
 raw, code, err := captcha.GifCharacterAdvance()
 ```
 
-### key 说明
+> key 说明：文字 / GIF 的 `key` 为答案的 BCrypt 哈希，使用现有 `Check(code, key)` 校验；
+> 点击 / 滑动因需按容差比较坐标，`key` 为答案序列化字符串（JSON / 数字），请保存到服务端会话并切勿返回客户端。
 
-- 文字 / GIF：`key` 为答案的 BCrypt 哈希，使用现有 `Check(code, key)` 校验（与经典接口一致）。
-- 点击 / 滑动：因需要按容差比较坐标，`key` 为答案的序列化字符串（JSON / 数字），
-  请保存到服务端会话并切勿返回给客户端，配合 `CheckClick` / `CheckSlide` 校验。
+</details>
 
-### 自定义配置
+<details>
+<summary>自定义配置</summary>
 
 ```go
 c := captcha.New()
@@ -191,17 +239,7 @@ c.UseImgBg = true
 c.Bg = []int{255, 255, 255}
 ```
 
-## 效果展示
-
-### 静态验证码（PNG）
-
-![静态验证码](doc/captcha.png)
-
-### 动态视觉密码学验证码（GIF，时间积分）
-
-单帧只是残缺文字 + 噪声，浏览器循环播放时人眼通过时间积分辨认文字：
-
-![动态视觉密码学验证码](doc/dynamic.gif)
+</details>
 
 ## 配置项
 
