@@ -2,8 +2,9 @@
 
 think-captcha（PHP）的 Go 移植版验证码类库。
 
-- 支持字母数字、中文、算术三种验证码
+- 支持字母数字、中文、算术三种经典验证码
 - 支持动态视觉密码学（时间积分）验证码：GIF 多帧叠加还原文字
+- 支持中文点击、滑块拼图、文字图片、GIF 动画四类独立验证码，各提供 advance / simple 两套接口
 - 支持背景图、混淆曲线、杂点干扰
 - 支持自定义字体、颜色、尺寸、透明度
 - 字体与背景图资源通过 `go:embed` 内嵌，库可独立分发
@@ -103,6 +104,82 @@ c := captcha.New()
 value, key, _ := c.Generate()
 img, _ := c.CreateAPI(value) // "data:image/png;base64,..."
 ```
+
+## 点击 / 滑动 / 文字 / GIF 验证码
+
+除经典 `Generate` / `Create` 外，库还提供四类独立验证码生成器：中文点击、滑块拼图、
+文字图片、GIF 动画。每类都开放两套接口：
+
+- **advance（底层）**：返回原始图像或字节流，供需要高度定制（自定义编码、存储、校验）的调用方使用。
+- **simple（开箱即用）**：直接返回 data URI + 展示元信息 + 校验 key，配合对应的 `Check*` 函数即可完成闭环。
+
+### 中文点击验证码
+
+```go
+// simple：直接返回可交付前端的 result 与校验 key
+result, key, err := captcha.ClickSimple()
+// result.Bg            背景图 data URI
+// result.Tip           提示语
+// result.TargetsCount  需依次点击的目标数量
+// result.BgWidth/Height 背景尺寸
+// key 保存到服务端会话，切勿返回给客户端
+
+// 用户提交点击坐标后校验（单点容差半径 22px）
+var clicks []captcha.ClickAnswer // 形如 [{x,y}, ...]，顺序与提示一致
+if captcha.CheckClick(clicks, key) {
+    // 验证通过
+}
+
+// advance：返回原始图像，供自定义编码/存储/校验
+img, targets, tip, err := captcha.ClickAdvance() // *image.NRGBA, []ClickTarget, string
+```
+
+### 滑动验证码
+
+```go
+result, key, err := captcha.SlideSimple()
+// result.Bg / result.Block  背景图 / 滑块图 data URI
+// result.Y                  滑块初始纵向位置
+// key 保存到服务端会话，切勿返回给客户端
+
+if captcha.CheckSlide(userX, key) { // 容差 ±4px
+    // 验证通过
+}
+
+// advance：返回原始图像与几何信息
+bg, block, shape, err := captcha.SlideAdvance() // *image.NRGBA, *image.NRGBA, SlideShape
+```
+
+### 文字验证码
+
+```go
+// simple
+uri, key, err := captcha.TextSimple("number") // typ: text / number / letters / chinese / math
+if captcha.Check("1234", key) {
+    // 验证通过
+}
+
+// advance
+img, code, err := captcha.TextAdvance("math") // *image.NRGBA, string
+```
+
+### GIF 验证码
+
+```go
+// 持久化（视觉暂留）GIF：单帧仅散布竖条，人眼通过视觉暂留还原答案
+uri, key, err := captcha.GifSimple("text", false) // typ: text / number / letters；fast 为 true 时帧间隔更短
+raw, code, err := captcha.GifAdvance("number", true)
+
+// 逐帧字符 GIF：每个字符一帧逐帧“跳入”视野
+uri, key, err := captcha.GifCharacterSimple()
+raw, code, err := captcha.GifCharacterAdvance()
+```
+
+### key 说明
+
+- 文字 / GIF：`key` 为答案的 BCrypt 哈希，使用现有 `Check(code, key)` 校验（与经典接口一致）。
+- 点击 / 滑动：因需要按容差比较坐标，`key` 为答案的序列化字符串（JSON / 数字），
+  请保存到服务端会话并切勿返回给客户端，配合 `CheckClick` / `CheckSlide` 校验。
 
 ### 自定义配置
 

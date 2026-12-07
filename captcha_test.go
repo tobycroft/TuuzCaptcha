@@ -2,6 +2,8 @@ package captcha
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"image"
 	"image/gif"
 	"image/png"
@@ -255,5 +257,93 @@ func TestCreateDynamicAPI(t *testing.T) {
 	}
 	if !strings.HasPrefix(img, "data:image/gif;base64,") {
 		t.Fatal("invalid dynamic data uri")
+	}
+}
+
+func TestClickSimpleAndCheck(t *testing.T) {
+	result, key, err := ClickSimple()
+	if err != nil {
+		t.Fatalf("ClickSimple error: %v", err)
+	}
+	if result.Bg == "" || result.Tip == "" || result.TargetsCount < 1 {
+		t.Fatal("invalid click result")
+	}
+	if !strings.HasPrefix(result.Bg, "data:image/png;base64,") {
+		t.Fatal("invalid click bg data uri")
+	}
+	if key == "" {
+		t.Fatal("empty click key")
+	}
+
+	var targets []ClickTarget
+	if err := json.Unmarshal([]byte(key), &targets); err != nil {
+		t.Fatalf("unmarshal click key: %v", err)
+	}
+	if len(targets) != result.TargetsCount {
+		t.Fatal("target count mismatch")
+	}
+
+	clicks := make([]ClickAnswer, len(targets))
+	for i, tg := range targets {
+		clicks[i] = ClickAnswer{X: tg.X, Y: tg.Y}
+	}
+	if !CheckClick(clicks, key) {
+		t.Fatal("correct clicks should pass")
+	}
+	if CheckClick([]ClickAnswer{{X: 0, Y: 0}}, key) {
+		t.Fatal("wrong clicks should not pass")
+	}
+}
+
+func TestSlideSimpleAndCheck(t *testing.T) {
+	result, key, err := SlideSimple()
+	if err != nil {
+		t.Fatalf("SlideSimple error: %v", err)
+	}
+	if result.Bg == "" || result.Block == "" {
+		t.Fatal("invalid slide result")
+	}
+	if !strings.HasPrefix(result.Block, "data:image/png;base64,") {
+		t.Fatal("invalid slide block data uri")
+	}
+	if key == "" {
+		t.Fatal("empty slide key")
+	}
+
+	var answer int
+	if _, err := fmt.Sscan(key, &answer); err != nil {
+		t.Fatalf("parse slide key: %v", err)
+	}
+	if !CheckSlide(answer, key) {
+		t.Fatal("correct slide should pass")
+	}
+	if CheckSlide(answer+10, key) {
+		t.Fatal("wrong slide should not pass")
+	}
+}
+
+func TestTextSimpleAndGifSimple(t *testing.T) {
+	uri, key, err := TextSimple("number")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(uri, "data:image/png;base64,") || key == "" {
+		t.Fatal("invalid text simple result")
+	}
+
+	gifURI, gifKey, err := GifSimple("text", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(gifURI, "data:image/gif;base64,") || gifKey == "" {
+		t.Fatal("invalid gif simple result")
+	}
+
+	advImg, code, err := TextAdvance("number")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if advImg == nil || advImg.Bounds().Dx() == 0 || code == "" {
+		t.Fatal("invalid text advance result")
 	}
 }
