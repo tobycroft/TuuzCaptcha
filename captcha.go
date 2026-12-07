@@ -368,6 +368,45 @@ func (c *Captcha) loadFace() (font.Face, error) {
 	})
 }
 
+// loadFaceAt 加载指定字号的字体，用于动态验证码按画布高度自适应放大文字。
+func (c *Captcha) loadFaceAt(size float64) (font.Face, error) {
+	dir := "assets/ttfs"
+	if c.UseZh {
+		dir = "assets/zhttfs"
+	}
+	name := c.Fontttf
+	if name == "" {
+		entries, err := assetsFS.ReadDir(dir)
+		if err != nil {
+			return nil, err
+		}
+		var names []string
+		for _, e := range entries {
+			n := e.Name()
+			if strings.HasSuffix(n, ".ttf") || strings.HasSuffix(n, ".otf") {
+				names = append(names, n)
+			}
+		}
+		if len(names) == 0 {
+			return nil, errors.New("captcha: no font files found in " + dir)
+		}
+		name = names[randInt(0, len(names)-1)]
+	}
+	data, err := assetsFS.ReadFile(dir + "/" + name)
+	if err != nil {
+		return nil, err
+	}
+	f, err := opentype.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	return opentype.NewFace(f, &opentype.FaceOptions{
+		Size:    size,
+		DPI:     72,
+		Hinting: font.HintingFull,
+	})
+}
+
 // codeSet 返回验证码字符集合，为空时使用默认集合。
 func (c *Captcha) codeSet() string {
 	if c.CodeSet != "" {
@@ -430,11 +469,20 @@ func cryptoInt(min, max int) int {
 func (c *Captcha) imageSize(n int) (int, int) {
 	w := c.ImageW
 	if w == 0 {
-		w = int(float64(n)*float64(c.FontSize)*1.5 + float64(n)*float64(c.FontSize)/2)
+		if c.Dynamic {
+			// 动态验证码文字是时间积分还原的浅灰笔画，需要更大的字号才能清晰辨认。
+			w = int(float64(n)*float64(c.FontSize)*2.4 + float64(n)*float64(c.FontSize)/2)
+		} else {
+			w = int(float64(n)*float64(c.FontSize)*1.5 + float64(n)*float64(c.FontSize)/2)
+		}
 	}
 	h := c.ImageH
 	if h == 0 {
-		h = int(float64(c.FontSize) * 2.5)
+		if c.Dynamic {
+			h = int(float64(c.FontSize) * 3.4)
+		} else {
+			h = int(float64(c.FontSize) * 2.5)
+		}
 	}
 	return w, h
 }
@@ -456,8 +504,9 @@ func (c *Captcha) fps() int {
 }
 
 // shareCount 返回每个文字像素应出现的帧数 k。
-// Visibility 在 (0,1] 时按比例计算；否则（默认 0）采用安全模式 k=1，
-// 即每个文字像素仅在一帧中出现，保证单帧截图无法辨认文字。
+// Visibility 在 (0,1] 时按比例计算；否则（默认 0）采用平衡模式：让每帧露出约
+// 1/3 的文字像素（单帧截图仍是散乱点、无法辨认），同时时间积分后获得足够对比度
+// 的清晰文字。k 始终小于 n，保证没有任何一帧能完整显示文字。
 func (c *Captcha) shareCount(n int) int {
 	if c.Visibility > 0 && c.Visibility <= 1 {
 		k := int(math.Round(c.Visibility * float64(n)))
@@ -469,7 +518,18 @@ func (c *Captcha) shareCount(n int) int {
 		}
 		return k
 	}
-	return 1
+	k := int(math.Round(float64(n) / 3.0))
+	if k < 1 {
+		k = 1
+	}
+	if k > n-1 {
+		k = n - 1
+	}
+	// 控制单帧露出比例低于 0.4，确保单帧截图不可辨认。
+	for k > 1 && float64(k)/float64(n) >= 0.4 {
+		k--
+	}
+	return k
 }
 
 // createDynamic 生成动态视觉密码学（时间积分）验证码的 GIF 字节流。
@@ -507,15 +567,40 @@ func (c *Captcha) renderTextMask(value string) (*image.Gray, error) {
 	mask := image.NewGray(image.Rect(0, 0, w, h))
 	stddraw.Draw(mask, mask.Bounds(), image.NewUniform(color.White), image.Point{}, stddraw.Src)
 
-	face, err := c.loadFace()
+	// 动态验证码默认放大字号以填满画布高度，提升时间积分后浅灰文字的可读性；
+	// 不小于用户显式设置的 FontSize，并根据画布宽度自动收缩避免溢出。
+	size := float64(c.FontSize)
+	if c.Dynamic {
+		if target := float64(h) * 0.6; target > size {
+			size = target
+		}
+	}
+
+	face, err := c.loadFaceAt(size)
 	if err != nil {
 		return nil, err
 	}
 
-	gap := c.FontSize / 3
-	total := -gap
-	for _, r := range runes {
-		total += font.MeasureString(face, string(r)).Ceil() + gap
+	gap := int(size) / 3
+	measure := func() int {
+		total := -gap
+		for _, r := range runes {
+			total += font.MeasureString(face, string(r)).Ceil() + gap
+		}
+		return total
+	}
+	total := measure()
+	if c.Dynamic && total > int(float64(w)*0.96) && size > float64(c.FontSize) {
+		size = float64(c.FontSize) + float64(size-float64(c.FontSize))*float64(int(float64(w)*0.96))/float64(total)
+		if size < float64(c.FontSize) {
+			size = float64(c.FontSize)
+		}
+		face, err = c.loadFaceAt(size)
+		if err != nil {
+			return nil, err
+		}
+		gap = int(size) / 3
+		total = measure()
 	}
 
 	ascent := face.Metrics().Ascent.Ceil()
@@ -537,10 +622,10 @@ func (c *Captcha) renderTextMask(value string) (*image.Gray, error) {
 
 // buildShares 依据掩码图构建 N 帧时间份额，并加入随机噪声。
 //
-// 每个文字像素被分配到 k 帧中显示：默认（Visibility<=0）k=1，即每个像素仅在一帧
-// 中出现，单帧截图只露出约 1/N 的文字像素且随机散布，无法被单帧辨认；动画播放时
-// 人眼通过视觉暂留叠加各帧还原完整文字。手动调大 Visibility 可提高单帧像素占比
-// （更亮），但会降低单帧隐蔽性。
+// 每个文字像素被分配到 k 帧中显示：默认（Visibility<=0）k≈N/3，单帧截图只露出约
+// 1/3 的文字像素且随机散布，无法被单帧辨认；动画播放时人眼通过视觉暂留叠加各帧
+// 还原出足够对比度的清晰文字。手动调大 Visibility 可提高单帧像素占比（更亮），
+// 但会降低单帧隐蔽性。
 func (c *Captcha) buildShares(mask *image.Gray) []*image.Gray {
 	n := c.frameCount()
 	b := mask.Bounds()

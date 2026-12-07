@@ -233,12 +233,12 @@ func TestDynamicFramesAndIntegrate(t *testing.T) {
 		}
 	}
 
-	// 时间积分后应还原几乎全部文字像素（积分图为浅灰文字，用接近白色的阈值判定）
+	// 时间积分后应还原几乎全部文字像素，且文字足够深（灰度 < 200）以保证可读性
 	integrated := Integrate(frames)
 	if integrated == nil {
 		t.Fatal("integrated image is nil")
 	}
-	recovered := countTextRevealedThr(mask, integrated, 250)
+	recovered := countTextRevealedThr(mask, integrated, 200)
 	ratio := float64(recovered) / float64(textPixels)
 	if ratio < 0.95 {
 		t.Fatalf("temporal integration recovered only %.2f of text", ratio)
@@ -259,7 +259,7 @@ func TestDynamicSingleFrameInvisible(t *testing.T) {
 				maxRatio = r
 			}
 		}
-		rec := float64(countTextRevealedThr(mask, Integrate(frames), 250)) / float64(total)
+		rec := float64(countTextRevealedThr(mask, Integrate(frames), 200)) / float64(total)
 		return maxRatio, rec
 	}
 
@@ -269,6 +269,7 @@ func TestDynamicSingleFrameInvisible(t *testing.T) {
 	if maxRatio > 0.4 {
 		t.Fatalf("default single frame reveals too much text: %.2f", maxRatio)
 	}
+	// 默认平衡模式：单帧不可见，但积分后文字足够深（灰度<200）以清晰可读
 	if rec < 0.95 {
 		t.Fatalf("default integration recovered only %.2f of text", rec)
 	}
@@ -308,9 +309,9 @@ func TestCreateDynamicGIF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 积分后文字为浅灰（每个像素仅在部分帧亮起），用接近白色的阈值判定文字存在
-	if countBelowThr(integrated, 250) == 0 {
-		t.Fatal("integrated gif has no text")
+	// 积分后文字应足够深（灰度<200），证明动画播放时清晰可读
+	if countBelowThr(integrated, 200) == 0 {
+		t.Fatal("integrated gif has no readable text")
 	}
 }
 
