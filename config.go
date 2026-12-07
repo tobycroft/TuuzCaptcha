@@ -34,6 +34,14 @@ type Config struct {
 	Math bool
 	// API 是否采用 API 模式生成
 	API bool
+	// Dynamic 是否使用动态视觉密码学（时间积分）验证码，此时 Create 返回 GIF 动画
+	Dynamic bool
+	// Frames 时间积分的帧数（默认 6）
+	Frames int
+	// Fps 动画帧率（默认 40）
+	Fps int
+	// Visibility 每个文字像素在多少比例的帧中出现（0~1，默认 0.6）
+	Visibility float64
 }
 
 // defaultCodeSet 默认验证码字符集合
@@ -45,21 +53,25 @@ const zhSet = `们以我到他会作时要动国产的一是工就年阶义发�
 // DefaultConfig 返回默认验证码配置。
 func DefaultConfig() Config {
 	return Config{
-		Length:   5,
-		CodeSet:  defaultCodeSet,
-		Expire:   1800,
-		UseZh:    false,
-		ZhSet:    zhSet,
-		UseImgBg: false,
-		FontSize: 25,
-		UseCurve: true,
-		UseNoise: true,
-		Fontttf:  "",
-		Bg:       []int{243, 251, 254},
-		ImageH:   0,
-		ImageW:   0,
-		Alpha:    0,
-		Math:     false,
-		API:      false,
+		Length:     5,
+		CodeSet:    defaultCodeSet,
+		Expire:     1800,
+		UseZh:      false,
+		ZhSet:      zhSet,
+		UseImgBg:   false,
+		FontSize:   25,
+		UseCurve:   true,
+		UseNoise:   true,
+		Fontttf:    "",
+		Bg:         []int{243, 251, 254},
+		ImageH:     0,
+		ImageW:     0,
+		Alpha:      0,
+		Math:       false,
+		API:        false,
+		Dynamic:    false,
+		Frames:     6,
+		Fps:        40,
+		Visibility: 0.6,
 	}
 }

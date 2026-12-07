@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	stddraw "image/draw"
+	"image/gif"
 	"image/jpeg"
 	"image/png"
 	"math"
@@ -15,6 +16,7 @@ import (
 	mrand "math/rand"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 	xdraw "golang.org/x/image/draw"
@@ -83,8 +85,13 @@ func (c *Captcha) Check(code, key string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(key), []byte(strings.ToLower(code))) == nil
 }
 
-// Create 根据给定的验证码内容绘制图片，返回 PNG 字节流。
+// Create 根据给定的验证码内容绘制图片。
+// 默认返回 PNG 字节流；当 Dynamic 为 true 时返回 GIF 动画字节流。
 func (c *Captcha) Create(value string) ([]byte, error) {
+	if c.Dynamic {
+		return c.createDynamic(value)
+	}
+
 	img, err := c.render(value)
 	if err != nil {
 		return nil, err
@@ -99,6 +106,14 @@ func (c *Captcha) Create(value string) ([]byte, error) {
 
 // CreateAPI 根据给定的验证码内容绘制图片，返回 base64 data URI。
 func (c *Captcha) CreateAPI(value string) (string, error) {
+	if c.Dynamic {
+		data, err := c.createDynamic(value)
+		if err != nil {
+			return "", err
+		}
+		return "data:image/gif;base64," + base64.StdEncoding.EncodeToString(data), nil
+	}
+
 	data, err := c.Create(value)
 	if err != nil {
 		return "", err
@@ -409,4 +424,225 @@ func cryptoInt(min, max int) int {
 		return min
 	}
 	return min + int(n.Int64())
+}
+
+// imageSize 根据字符数计算验证码图片尺寸。
+func (c *Captcha) imageSize(n int) (int, int) {
+	w := c.ImageW
+	if w == 0 {
+		w = int(float64(n)*float64(c.FontSize)*1.5 + float64(n)*float64(c.FontSize)/2)
+	}
+	h := c.ImageH
+	if h == 0 {
+		h = int(float64(c.FontSize) * 2.5)
+	}
+	return w, h
+}
+
+// frameCount 返回时间积分帧数。
+func (c *Captcha) frameCount() int {
+	if c.Frames > 0 {
+		return c.Frames
+	}
+	return 6
+}
+
+// fps 返回动画帧率。
+func (c *Captcha) fps() int {
+	if c.Fps > 0 {
+		return c.Fps
+	}
+	return 40
+}
+
+// visibility 返回每个文字像素出现在帧中的比例。
+func (c *Captcha) visibility() float64 {
+	if c.Visibility > 0 && c.Visibility <= 1 {
+		return c.Visibility
+	}
+	return 0.6
+}
+
+// createDynamic 生成动态视觉密码学（时间积分）验证码的 GIF 字节流。
+func (c *Captcha) createDynamic(value string) ([]byte, error) {
+	frames, err := c.DynamicFrames(value)
+	if err != nil {
+		return nil, err
+	}
+	return encodeGIF(frames, c.fps())
+}
+
+// DynamicFrames 将验证码内容拆分为多个时间帧（份额）。
+//
+// 每一帧单独看都只是残缺的文字 + 噪声，无法被单帧 OCR 识别；
+// 只有把若干帧在时间上叠加（积分）后，文字才会完整显现。
+func (c *Captcha) DynamicFrames(value string) ([]*image.Gray, error) {
+	_, frames, err := c.DynamicShares(value)
+	return frames, err
+}
+
+// DynamicShares 返回验证码文字掩码图与拆分后的时间帧份额。
+// 掩码与帧来自同一次字体渲染，便于验证「时间积分还原文字」这一特性。
+func (c *Captcha) DynamicShares(value string) (*image.Gray, []*image.Gray, error) {
+	mask, err := c.renderTextMask(value)
+	if err != nil {
+		return nil, nil, err
+	}
+	return mask, c.buildShares(mask), nil
+}
+
+// renderTextMask 将验证码内容绘制为一张黑白掩码图（文字为黑、背景为白）。
+func (c *Captcha) renderTextMask(value string) (*image.Gray, error) {
+	runes := []rune(value)
+	w, h := c.imageSize(len(runes))
+	mask := image.NewGray(image.Rect(0, 0, w, h))
+	stddraw.Draw(mask, mask.Bounds(), image.NewUniform(color.White), image.Point{}, stddraw.Src)
+
+	face, err := c.loadFace()
+	if err != nil {
+		return nil, err
+	}
+
+	gap := c.FontSize / 3
+	total := -gap
+	for _, r := range runes {
+		total += font.MeasureString(face, string(r)).Ceil() + gap
+	}
+
+	ascent := face.Metrics().Ascent.Ceil()
+	x := (w - total) / 2
+	y := (h + ascent) / 2
+
+	d := &font.Drawer{
+		Dst:  mask,
+		Src:  image.NewUniform(color.Gray{Y: 0}),
+		Face: face,
+	}
+	for _, r := range runes {
+		d.Dot = fixed.P(x, y)
+		d.DrawString(string(r))
+		x += font.MeasureString(face, string(r)).Ceil() + gap
+	}
+	return mask, nil
+}
+
+// buildShares 依据掩码图构建 N 帧时间份额，并加入随机噪声。
+func (c *Captcha) buildShares(mask *image.Gray) []*image.Gray {
+	n := c.frameCount()
+	b := mask.Bounds()
+	w, h := b.Dx(), b.Dy()
+
+	k := int(math.Round(c.visibility() * float64(n)))
+	if k < 1 {
+		k = 1
+	}
+	if k > n {
+		k = n
+	}
+
+	// 每个文字像素分配一个随机相位，保证其在恰好 k 帧中可见。
+	rng := mrand.New(mrand.NewSource(time.Now().UnixNano()))
+	phase := make([][]int, h)
+	for y := range phase {
+		phase[y] = make([]int, w)
+		for x := range phase[y] {
+			phase[y][x] = rng.Intn(n)
+		}
+	}
+
+	frames := make([]*image.Gray, n)
+	for t := 0; t < n; t++ {
+		fr := image.NewGray(b)
+		stddraw.Draw(fr, b, image.NewUniform(color.White), image.Point{}, stddraw.Src)
+		for y := 0; y < h; y++ {
+			for x := 0; x < w; x++ {
+				if mask.GrayAt(x, y).Y < 128 && (phase[y][x]+t)%n < k {
+					fr.SetGray(x, y, color.Gray{Y: 0})
+				}
+			}
+		}
+		frames[t] = fr
+	}
+
+	// 每帧叠加随机噪声点，使单帧更难辨认；噪声随时间积分会平均掉。
+	if c.UseNoise {
+		noisePerFrame := w * h / 25
+		for t := 0; t < n; t++ {
+			for i := 0; i < noisePerFrame; i++ {
+				frames[t].SetGray(rng.Intn(w), rng.Intn(h), color.Gray{Y: 0})
+			}
+		}
+	}
+	return frames
+}
+
+// encodeGIF 将时间帧编码为循环播放的 GIF 动画。
+func encodeGIF(frames []*image.Gray, fps int) ([]byte, error) {
+	delay := 100 / fps
+	if delay < 1 {
+		delay = 1
+	}
+
+	g := &gif.GIF{LoopCount: 0}
+	for _, fr := range frames {
+		g.Image = append(g.Image, toPaletted(fr))
+		g.Delay = append(g.Delay, delay)
+	}
+
+	var buf bytes.Buffer
+	if err := gif.EncodeAll(&buf, g); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// toPaletted 将灰度图量化为黑/白双色调色板图像。
+func toPaletted(g *image.Gray) *image.Paletted {
+	pal := color.Palette{color.Gray{Y: 255}, color.Gray{Y: 0}}
+	p := image.NewPaletted(g.Bounds(), pal)
+	for y := g.Bounds().Min.Y; y < g.Bounds().Max.Y; y++ {
+		for x := g.Bounds().Min.X; x < g.Bounds().Max.X; x++ {
+			if g.GrayAt(x, y).Y < 128 {
+				p.SetColorIndex(x, y, 1)
+			} else {
+				p.SetColorIndex(x, y, 0)
+			}
+		}
+	}
+	return p
+}
+
+// Integrate 对多个时间帧做时间积分（取平均），还原出可读的验证码灰度图。
+func Integrate(frames []*image.Gray) *image.Gray {
+	if len(frames) == 0 {
+		return nil
+	}
+	b := frames[0].Bounds()
+	out := image.NewGray(b)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			sum := 0
+			for _, fr := range frames {
+				sum += int(fr.GrayAt(x, y).Y)
+			}
+			out.SetGray(x, y, color.Gray{Y: uint8(sum / len(frames))})
+		}
+	}
+	return out
+}
+
+// IntegrateGIF 解码 GIF 动画并对其所有帧做时间积分，返回还原的灰度图。
+func IntegrateGIF(data []byte) (*image.Gray, error) {
+	g, err := gif.DecodeAll(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+
+	frames := make([]*image.Gray, len(g.Image))
+	for i, p := range g.Image {
+		fr := image.NewGray(p.Bounds())
+		stddraw.Draw(fr, fr.Bounds(), p, image.Point{}, stddraw.Src)
+		frames[i] = fr
+	}
+	return Integrate(frames), nil
 }

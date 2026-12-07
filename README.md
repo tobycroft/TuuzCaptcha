@@ -3,6 +3,7 @@
 think-captcha（PHP）的 Go 移植版验证码类库。
 
 - 支持字母数字、中文、算术三种验证码
+- 支持动态视觉密码学（时间积分）验证码：GIF 多帧叠加还原文字
 - 支持背景图、混淆曲线、杂点干扰
 - 支持自定义字体、颜色、尺寸、透明度
 - 字体与背景图资源通过 `go:embed` 内嵌，库可独立分发
@@ -68,6 +69,32 @@ value, key, _ := c.Generate()
 png, _ := c.Create(value)
 ```
 
+### 动态视觉密码学验证码（时间积分）
+
+开启 `Dynamic` 后，`Create`/`CreateAPI` 返回 GIF 动画。验证码文字被拆分为多帧“份额”，
+每一帧单独看只是残缺文字 + 噪声，人眼/浏览器通过帧的快速播放完成“时间积分”后即可辨认文字，
+从而有效对抗单帧截图 OCR。
+
+```go
+c := captcha.New()
+c.Dynamic = true
+c.Frames = 6    // 帧数（默认 6）
+c.Fps = 40      // 播放帧率（默认 40）
+c.Visibility = 0.6 // 每个文字像素出现的帧比例（默认 0.6）
+
+value, key, _ := c.Generate()
+gif, _ := c.Create(value)        // 返回 GIF 字节流
+uri, _ := c.CreateAPI(value)     // "data:image/gif;base64,..."
+```
+
+如需在服务端还原/验证图像内容，可使用时间积分辅助函数：
+
+```go
+frames, _ := c.DynamicFrames(value)          // []*image.Gray 各时间帧
+integrated := captcha.Integrate(frames)       // 时间积分后的灰度图（文字可读）
+integrated2, _ := captcha.IntegrateGIF(gif)   // 直接对 GIF 字节流做积分
+```
+
 ### API 模式（返回 base64 data URI）
 
 ```go
@@ -105,6 +132,10 @@ c.Bg = []int{255, 255, 255}
 | Alpha | 0 | 透明度，0 不透明，127 全透明 |
 | Math | false | 是否使用算术验证码 |
 | API | false | 是否采用 API 模式生成 |
+| Dynamic | false | 是否使用动态视觉密码学（时间积分）验证码 |
+| Frames | 6 | 时间积分帧数 |
+| Fps | 40 | 动画帧率 |
+| Visibility | 0.6 | 每个文字像素出现的帧比例（0~1） |
 
 ## 辅助函数
 

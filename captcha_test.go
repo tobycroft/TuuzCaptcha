@@ -2,9 +2,47 @@ package captcha
 
 import (
 	"bytes"
+	"image"
+	"image/gif"
 	"image/png"
+	"strings"
 	"testing"
 )
+
+// countDark 统计灰度值小于 128 的像素数量。
+func countDark(img image.Image) int {
+	b := img.Bounds()
+	n := 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			r, g, bl, _ := img.At(x, y).RGBA()
+			if (int(r>>8)+int(g>>8)+int(bl>>8))/3 < 128 {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// isDark 判断像素是否为深色（灰度 < 128）。
+func isDark(img image.Image, x, y int) bool {
+	r, g, bl, _ := img.At(x, y).RGBA()
+	return (int(r>>8)+int(g>>8)+int(bl>>8))/3 < 128
+}
+
+// countTextRevealed 统计掩码中的文字像素在目标图中显示为深色的数量。
+func countTextRevealed(mask, img image.Image) int {
+	b := mask.Bounds()
+	n := 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if isDark(mask, x, y) && isDark(img, x, y) {
+				n++
+			}
+		}
+	}
+	return n
+}
 
 func TestGenerateAndCheck(t *testing.T) {
 	c := New()
@@ -125,5 +163,97 @@ func TestCreateWithImgBg(t *testing.T) {
 
 	if _, err := c.Create(value); err != nil {
 		t.Fatalf("Create with background error: %v", err)
+	}
+}
+
+func TestDynamicFramesAndIntegrate(t *testing.T) {
+	c := New()
+	c.Dynamic = true
+
+	value, _, err := c.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mask, frames, err := c.DynamicShares(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frames) != 6 {
+		t.Fatalf("expected 6 frames, got %d", len(frames))
+	}
+
+	textPixels := countDark(mask)
+	if textPixels == 0 {
+		t.Fatal("text mask is empty")
+	}
+
+	// 单帧应只包含部分文字像素（无法被单帧完整识别）
+	for i, fr := range frames {
+		revealed := countTextRevealed(mask, fr)
+		ratio := float64(revealed) / float64(textPixels)
+		if ratio > 0.9 {
+			t.Fatalf("frame %d reveals too much text: %.2f", i, ratio)
+		}
+	}
+
+	// 时间积分后应还原几乎全部文字像素
+	integrated := Integrate(frames)
+	if integrated == nil {
+		t.Fatal("integrated image is nil")
+	}
+	recovered := countTextRevealed(mask, integrated)
+	ratio := float64(recovered) / float64(textPixels)
+	if ratio < 0.95 {
+		t.Fatalf("temporal integration recovered only %.2f of text", ratio)
+	}
+}
+
+func TestCreateDynamicGIF(t *testing.T) {
+	c := New()
+	c.Dynamic = true
+
+	value, _, err := c.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := c.Create(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	g, err := gif.DecodeAll(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("invalid gif: %v", err)
+	}
+	if len(g.Image) != 6 {
+		t.Fatalf("expected 6 gif frames, got %d", len(g.Image))
+	}
+
+	integrated, err := IntegrateGIF(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if countDark(integrated) == 0 {
+		t.Fatal("integrated gif has no text")
+	}
+}
+
+func TestCreateDynamicAPI(t *testing.T) {
+	c := New()
+	c.Dynamic = true
+
+	value, _, err := c.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	img, err := c.CreateAPI(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(img, "data:image/gif;base64,") {
+		t.Fatal("invalid dynamic data uri")
 	}
 }
