@@ -1,0 +1,138 @@
+name: Auto Release
+
+# 每次 main/master 有新提交时自动发版：
+#   - 默认（直接推送）      -> +0.1.0 （minor）
+#   - 合并 PR 或 CI 提交    -> +0.0.1 （patch）
+# 也可手动触发并指定精确版本号。
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "指定精确版本号（如 v1.2.3），留空则按规则自动递增"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: read
+
+# 同一分支串行执行，避免并发发版导致版本号错乱
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 判定版本递增类型
+        id: bump
+        env:
+          ACTOR: ${{ github.actor }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+          SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -e
+
+          # 手动触发时若指定了版本号，直接使用
+          if [ -n "$INPUT_VERSION" ]; then
+            echo "bump=manual" >> "$GITHUB_OUTPUT"
+            echo "version=$INPUT_VERSION" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          is_pr_merge=0
+          is_ci=0
+
+          # 1) 是否为合并 PR：通过 GitHub 搜索该 SHA 关联的已合并 PR
+          #    （兼容 merge / squash / rebase 三种合并方式）
+          pr_num=""
+          if command -v gh >/dev/null 2>&1; then
+            pr_num=$(gh pr list --state merged --search "$SHA" --json number --jq '.[0].number' 2>/dev/null || true)
+          fi
+          if [ -n "$pr_num" ]; then
+            is_pr_merge=1
+          fi
+          # 兜底：经典合并提交的提交信息以 "Merge pull request" 开头
+          case "$HEAD_MSG" in
+            "Merge pull request"*) is_pr_merge=1 ;;
+          esac
+
+          # 2) 是否为 CI：提交者是机器人账号（如 github-actions[bot]、dependabot[bot] 等）。
+          #    以 actor 判定比提交信息前缀更可靠，避免人类提交被误判。
+          case "$ACTOR" in
+            *\[bot\]) is_ci=1 ;;
+          esac
+
+          if [ "$is_pr_merge" = "1" ] || [ "$is_ci" = "1" ]; then
+            echo "判定：合并 PR 或 CI 提交 -> patch (+0.0.1)"
+            echo "bump=patch" >> "$GITHUB_OUTPUT"
+          else
+            echo "判定：直接推送 -> minor (+0.1.0)"
+            echo "bump=minor" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 计算下一版本号
+        id: version
+        env:
+          BUMP: ${{ steps.bump.outputs.bump }}
+          MANUAL_VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          set -e
+          git fetch --tags --force
+
+          if [ -n "$MANUAL_VERSION" ]; then
+            echo "version=$MANUAL_VERSION" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # 取最新的 vX.Y.Z 标签（按版本号倒序）
+          latest=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+          if [ -z "$latest" ]; then
+            echo "version=v1.0.0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          base=${latest#v}
+          IFS='.' read -r major minor patch <<< "$base"
+          case "$BUMP" in
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            patch) patch=$((patch + 1)) ;;
+            *) echo "未知的 bump 类型: $BUMP" >&2; exit 1 ;;
+          esac
+          echo "version=v${major}.${minor}.${patch}" >> "$GITHUB_OUTPUT"
+
+      - name: 创建 Tag 并发布 Release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          echo "准备发布: $VERSION"
+
+          # 标签已存在则跳过（防重复）
+          if git rev-parse "$VERSION" >/dev/null 2>&1; then
+            echo "标签 $VERSION 已存在，跳过本次发版。"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git tag -a "$VERSION" -m "Release $VERSION"
+          git push origin "$VERSION"
+
+          # 自动生成 Release Notes（取上一个 tag 至今的提交）
+          gh release create "$VERSION" --generate-notes --title "$VERSION"
