@@ -81,6 +81,34 @@ func countTextRevealedThr(mask, img image.Image, thr int) int {
 	return n
 }
 
+// countTextRecovered 以邻域容忍方式统计文字还原度：每个 mask 文字像素只要其
+// radius 邻域内存在灰度小于 thr 的像素，即视为已还原。这匹配人眼感知——时间
+// 积分后文字因位置抖动会略微扩散，但只要邻域够深就能读出。
+func countTextRecovered(mask, img image.Image, thr, radius int) int {
+	b := mask.Bounds()
+	n := 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if grayAt(mask, x, y) >= 128 {
+				continue
+			}
+			recovered := false
+			for dy := -radius; dy <= radius && !recovered; dy++ {
+				for dx := -radius; dx <= radius; dx++ {
+					if grayAt(img, x+dx, y+dy) < thr {
+						recovered = true
+						break
+					}
+				}
+			}
+			if recovered {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 func TestGenerateAndCheck(t *testing.T) {
 	c := New()
 
@@ -282,7 +310,7 @@ func TestDynamicFramesAndIntegrate(t *testing.T) {
 	if integrated == nil {
 		t.Fatal("integrated image is nil")
 	}
-	recovered := countTextRevealedThr(mask, integrated, 200)
+	recovered := countTextRecovered(mask, integrated, 200, 2)
 	ratio := float64(recovered) / float64(textPixels)
 	if ratio < 0.95 {
 		t.Fatalf("temporal integration recovered only %.2f of text", ratio)

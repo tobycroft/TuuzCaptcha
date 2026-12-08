@@ -658,6 +658,10 @@ func (c *Captcha) buildShares(mask *image.Gray) []*image.Gray {
 		}
 	}
 
+	// 单帧位置抖动半径：每帧露出的文字像素不画在精确笔画坐标，而是画到附近
+	// 随机偏移处，打碎单帧的笔画连续性，使人眼无法从单帧截图"连点成字"。
+	// 由于各帧抖动方向随机、均值为零，时间积分后文字仍会汇聚回原位置，保持可读。
+	jitterR := 2
 	frames := make([]*image.Gray, n)
 	for t := 0; t < n; t++ {
 		fr := image.NewGray(b)
@@ -665,7 +669,11 @@ func (c *Captcha) buildShares(mask *image.Gray) []*image.Gray {
 		for y := 0; y < h; y++ {
 			for x := 0; x < w; x++ {
 				if mask.GrayAt(x, y).Y < 128 && (phase[y][x]+t)%n < k {
-					fr.SetGray(x, y, color.Gray{Y: 0})
+					nx := x + rng.Intn(2*jitterR+1) - jitterR
+					ny := y + rng.Intn(2*jitterR+1) - jitterR
+					if nx >= 0 && nx < w && ny >= 0 && ny < h {
+						fr.SetGray(nx, ny, color.Gray{Y: 0})
+					}
 				}
 			}
 		}
