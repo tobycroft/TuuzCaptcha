@@ -34,14 +34,20 @@ type Config struct {
 	Math bool
 	// API 是否采用 API 模式生成
 	API bool
-	// Dynamic 是否使用动态视觉密码学（时间积分）验证码，此时 Create 返回 GIF 动画
+	// Dynamic 是否使用心理视觉密码（时间积分）验证码，此时 Create 返回 GIF 动画。
+	// 该模式旧称“动态视觉密码学”：文字像素被拆分到多帧份额中，单帧截图无法辨认，
+	// 人眼通过帧的快速播放完成“时间积分”后看到清晰文字。
 	Dynamic bool
-	// Frames 时间积分的帧数（默认 6）
+	// UseDistort 是否对文字施加波形扭曲，使单帧截图与 OCR 更难还原字形（默认 true）。
+	// 扭曲作用于拆分份额之前的文字掩码，所有帧共享同一形变，时间积分后呈现扭曲但可读的文字。
+	UseDistort bool
+	// Frames 时间积分的帧数（默认 8）。帧数越多，单帧可露出的文字像素比例越低，
+	// 单帧截图越难辨认，同时时间积分后的文字也越清晰。
 	Frames int
 	// Fps 动画帧率（默认 40）
 	Fps int
 	// Visibility 每个文字像素在多少比例的帧中出现（0~1）。
-	// 设为 0（默认）时采用平衡模式：每帧露出约 1/3 的文字像素（单帧截图无法辨认），
+	// 设为 0（默认）时采用平衡模式：每帧露出约 1/4 的文字像素（单帧截图无法辨认），
 	// 时间积分后得到足够对比度的清晰文字；手动调大可提升亮度但会降低单帧隐蔽性，
 	// 调到 1 则每帧都完整显示文字（失去防截图能力）。
 	Visibility float64
@@ -73,7 +79,8 @@ func DefaultConfig() Config {
 		Math:       false,
 		API:        false,
 		Dynamic:    false,
-		Frames:     6,
+		UseDistort: true,
+		Frames:     8,
 		Fps:        40,
 		Visibility: 0,
 	}

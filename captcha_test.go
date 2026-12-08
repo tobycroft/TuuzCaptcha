@@ -215,8 +215,8 @@ func TestDynamicFramesAndIntegrate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(frames) != 6 {
-		t.Fatalf("expected 6 frames, got %d", len(frames))
+	if len(frames) != 8 {
+		t.Fatalf("expected 8 frames, got %d", len(frames))
 	}
 
 	textPixels := countDark(mask)
@@ -301,8 +301,8 @@ func TestCreateDynamicGIF(t *testing.T) {
 	if err != nil {
 		t.Fatalf("invalid gif: %v", err)
 	}
-	if len(g.Image) != 6 {
-		t.Fatalf("expected 6 gif frames, got %d", len(g.Image))
+	if len(g.Image) != 8 {
+		t.Fatalf("expected 8 gif frames, got %d", len(g.Image))
 	}
 
 	integrated, err := IntegrateGIF(data)

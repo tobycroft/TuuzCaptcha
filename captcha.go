@@ -470,8 +470,9 @@ func (c *Captcha) imageSize(n int) (int, int) {
 	w := c.ImageW
 	if w == 0 {
 		if c.Dynamic {
-			// 动态验证码文字是时间积分还原的浅灰笔画，需要更大的字号才能清晰辨认。
-			w = int(float64(n)*float64(c.FontSize)*2.4 + float64(n)*float64(c.FontSize)/2)
+			// 心理视觉密码的文字是时间积分还原的浅灰笔画，需要更大的字号与更宽松的
+			// 字间距才能清晰辨认，同时避免字符粘连导致单帧截图轻易暴露字形。
+			w = int(float64(n)*float64(c.FontSize)*2.8 + float64(n)*float64(c.FontSize)/2)
 		} else {
 			w = int(float64(n)*float64(c.FontSize)*1.5 + float64(n)*float64(c.FontSize)/2)
 		}
@@ -492,7 +493,7 @@ func (c *Captcha) frameCount() int {
 	if c.Frames > 0 {
 		return c.Frames
 	}
-	return 6
+	return 8
 }
 
 // fps 返回动画帧率。
@@ -505,7 +506,7 @@ func (c *Captcha) fps() int {
 
 // shareCount 返回每个文字像素应出现的帧数 k。
 // Visibility 在 (0,1] 时按比例计算；否则（默认 0）采用平衡模式：让每帧露出约
-// 1/3 的文字像素（单帧截图仍是散乱点、无法辨认），同时时间积分后获得足够对比度
+// 1/4 的文字像素（单帧截图仍是散乱点、无法辨认），同时时间积分后获得足够对比度
 // 的清晰文字。k 始终小于 n，保证没有任何一帧能完整显示文字。
 func (c *Captcha) shareCount(n int) int {
 	if c.Visibility > 0 && c.Visibility <= 1 {
@@ -518,21 +519,19 @@ func (c *Captcha) shareCount(n int) int {
 		}
 		return k
 	}
-	k := int(math.Round(float64(n) / 3.0))
+	// 平衡模式：让每个文字像素在约 1/4 的帧中出现，单帧截图只剩稀疏散乱点、
+	// 无法拼出字形，同时时间积分后获得足够对比度的清晰文字。
+	k := int(math.Round(float64(n) * 0.25))
 	if k < 1 {
 		k = 1
 	}
 	if k > n-1 {
 		k = n - 1
 	}
-	// 控制单帧露出比例低于 0.4，确保单帧截图不可辨认。
-	for k > 1 && float64(k)/float64(n) >= 0.4 {
-		k--
-	}
 	return k
 }
 
-// createDynamic 生成动态视觉密码学（时间积分）验证码的 GIF 字节流。
+// createDynamic 生成心理视觉密码（时间积分）验证码的 GIF 字节流。
 func (c *Captcha) createDynamic(value string) ([]byte, error) {
 	frames, err := c.DynamicFrames(value)
 	if err != nil {
@@ -567,11 +566,11 @@ func (c *Captcha) renderTextMask(value string) (*image.Gray, error) {
 	mask := image.NewGray(image.Rect(0, 0, w, h))
 	stddraw.Draw(mask, mask.Bounds(), image.NewUniform(color.White), image.Point{}, stddraw.Src)
 
-	// 动态验证码默认放大字号以填满画布高度，提升时间积分后浅灰文字的可读性；
+	// 心理视觉密码默认放大字号以填满画布高度，提升时间积分后浅灰文字的可读性；
 	// 不小于用户显式设置的 FontSize，并根据画布宽度自动收缩避免溢出。
 	size := float64(c.FontSize)
 	if c.Dynamic {
-		if target := float64(h) * 0.6; target > size {
+		if target := float64(h) * 0.55; target > size {
 			size = target
 		}
 	}
@@ -581,7 +580,8 @@ func (c *Captcha) renderTextMask(value string) (*image.Gray, error) {
 		return nil, err
 	}
 
-	gap := int(size) / 3
+	// 字间距取字号的约 0.7 倍，避免字符粘连成一团，使单帧截图难以拼出字形。
+	gap := int(size * 0.7)
 	measure := func() int {
 		total := -gap
 		for _, r := range runes {
@@ -590,8 +590,8 @@ func (c *Captcha) renderTextMask(value string) (*image.Gray, error) {
 		return total
 	}
 	total := measure()
-	if c.Dynamic && total > int(float64(w)*0.96) && size > float64(c.FontSize) {
-		size = float64(c.FontSize) + float64(size-float64(c.FontSize))*float64(int(float64(w)*0.96))/float64(total)
+	if c.Dynamic && total > int(float64(w)*0.92) && size > float64(c.FontSize) {
+		size = float64(c.FontSize) + float64(size-float64(c.FontSize))*float64(int(float64(w)*0.92))/float64(total)
 		if size < float64(c.FontSize) {
 			size = float64(c.FontSize)
 		}
@@ -599,7 +599,7 @@ func (c *Captcha) renderTextMask(value string) (*image.Gray, error) {
 		if err != nil {
 			return nil, err
 		}
-		gap = int(size) / 3
+		gap = int(size * 0.7)
 		total = measure()
 	}
 
@@ -617,13 +617,19 @@ func (c *Captcha) renderTextMask(value string) (*image.Gray, error) {
 		d.DrawString(string(r))
 		x += font.MeasureString(face, string(r)).Ceil() + gap
 	}
+
+	// 对文字施加波形扭曲：所有帧共享同一形变，单帧截图更难还原字形，
+	// 时间积分后呈现扭曲但仍可读的文字，进一步提升对抗 OCR 与截图的能力。
+	if c.UseDistort {
+		mask = distortWave(mask)
+	}
 	return mask, nil
 }
 
 // buildShares 依据掩码图构建 N 帧时间份额，并加入随机噪声。
 //
-// 每个文字像素被分配到 k 帧中显示：默认（Visibility<=0）k≈N/3，单帧截图只露出约
-// 1/3 的文字像素且随机散布，无法被单帧辨认；动画播放时人眼通过视觉暂留叠加各帧
+// 每个文字像素被分配到 k 帧中显示：默认（Visibility<=0）k≈N/4，单帧截图只露出约
+// 1/4 的文字像素且随机散布，无法被单帧辨认；动画播放时人眼通过视觉暂留叠加各帧
 // 还原出足够对比度的清晰文字。手动调大 Visibility 可提高单帧像素占比（更亮），
 // 但会降低单帧隐蔽性。
 func (c *Captcha) buildShares(mask *image.Gray) []*image.Gray {
@@ -659,7 +665,7 @@ func (c *Captcha) buildShares(mask *image.Gray) []*image.Gray {
 
 	// 每帧叠加随机噪声点，使单帧更难辨认；噪声随时间积分会平均掉。
 	if c.UseNoise {
-		noisePerFrame := w * h / 25
+		noisePerFrame := w * h / 14
 		for t := 0; t < n; t++ {
 			for i := 0; i < noisePerFrame; i++ {
 				frames[t].SetGray(rng.Intn(w), rng.Intn(h), color.Gray{Y: 0})
@@ -667,6 +673,71 @@ func (c *Captcha) buildShares(mask *image.Gray) []*image.Gray {
 		}
 	}
 	return frames
+}
+
+// distortWave 对灰度图施加正交方向的正弦波形扭曲，用于破坏字形的规则结构。
+// 采用反向映射 + 双线性采样，保证形变连续、不产生空洞。
+func distortWave(src *image.Gray) *image.Gray {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	dst := image.NewGray(b)
+
+	ampX := 2.5 + randFloat(3.0)                // 水平位移振幅 2.5~5.5 px
+	lenX := float64(h) * (0.6 + randFloat(0.7)) // 水平波波长（沿 Y 变化）
+	phaseX := randFloat(2 * math.Pi)
+	ampY := 2.5 + randFloat(3.0)                // 垂直位移振幅 2.5~5.5 px
+	lenY := float64(w) * (0.5 + randFloat(0.6)) // 垂直波波长（沿 X 变化）
+	phaseY := randFloat(2 * math.Pi)
+
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			sx := float64(x) - ampX*math.Sin(2*math.Pi*float64(y)/lenX+phaseX)
+			sy := float64(y) - ampY*math.Cos(2*math.Pi*float64(x)/lenY+phaseY)
+			dst.SetGray(x, y, color.Gray{Y: sampleGrayBilinear(src, sx, sy)})
+		}
+	}
+	return dst
+}
+
+// sampleGrayBilinear 在浮点坐标处对灰度图做双线性采样，越界钳制到边界。
+func sampleGrayBilinear(src *image.Gray, fx, fy float64) uint8 {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if fx < 0 {
+		fx = 0
+	}
+	if fy < 0 {
+		fy = 0
+	}
+	if fx > float64(w-1) {
+		fx = float64(w - 1)
+	}
+	if fy > float64(h-1) {
+		fy = float64(h - 1)
+	}
+	x0 := int(fx)
+	y0 := int(fy)
+	x1 := x0 + 1
+	y1 := y0 + 1
+	if x1 >= w {
+		x1 = w - 1
+	}
+	if y1 >= h {
+		y1 = h - 1
+	}
+	dx := fx - float64(x0)
+	dy := fy - float64(y0)
+	v00 := float64(src.GrayAt(b.Min.X+x0, b.Min.Y+y0).Y)
+	v10 := float64(src.GrayAt(b.Min.X+x1, b.Min.Y+y0).Y)
+	v01 := float64(src.GrayAt(b.Min.X+x0, b.Min.Y+y1).Y)
+	v11 := float64(src.GrayAt(b.Min.X+x1, b.Min.Y+y1).Y)
+	v := v00*(1-dx)*(1-dy) + v10*dx*(1-dy) + v01*(1-dx)*dy + v11*dx*dy
+	return uint8(v + 0.5)
+}
+
+// randFloat 返回 [0, max) 区间内的随机浮点数（用于图像变形参数）。
+func randFloat(max float64) float64 {
+	return mrand.Float64() * max
 }
 
 // encodeGIF 将时间帧编码为循环播放的 GIF 动画。
