@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/gif"
 	"image/png"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -154,6 +155,49 @@ func TestCreateMath(t *testing.T) {
 
 	if _, err := c.Create(value); err != nil {
 		t.Fatalf("Create math error: %v", err)
+	}
+}
+
+// TestMathAddAndSub 验证算术验证码会随机生成加法与减法算式，
+// 减法结果非负，且答案能通过 Check 校验。
+func TestMathAddAndSub(t *testing.T) {
+	c := New()
+	c.Math = true
+
+	hasAdd, hasSub := false, false
+	for i := 0; i < 60; i++ {
+		value, key, err := c.Generate()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var a, b int
+		var op string
+		if _, err := fmt.Sscanf(value, "%d %s %d = ", &a, &op, &b); err != nil {
+			t.Fatalf("parse math value %q: %v", value, err)
+		}
+
+		var answer string
+		switch op {
+		case "+":
+			hasAdd = true
+			answer = strconv.Itoa(a + b)
+		case "-":
+			hasSub = true
+			if a < b {
+				t.Fatalf("subtraction yields negative result: %q", value)
+			}
+			answer = strconv.Itoa(a - b)
+		default:
+			t.Fatalf("unexpected operator %q in %q", op, value)
+		}
+
+		if !c.Check(answer, key) {
+			t.Fatalf("Check failed for value %q answer %q", value, answer)
+		}
+	}
+	if !hasAdd || !hasSub {
+		t.Fatalf("expected both add and sub over 60 runs, hasAdd=%v hasSub=%v", hasAdd, hasSub)
 	}
 }
 

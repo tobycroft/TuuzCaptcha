@@ -88,8 +88,17 @@ func TextImage(typ string) (*image.NRGBA, string, error) {
 		answer = code
 	case "math":
 		a, b := r.Intn(30)+1, r.Intn(9)+1
-		code = fmt.Sprintf("%d + %d = ", a, b)
-		answer = strconv.Itoa(a + b)
+		// 随机生成加法或减法算式；减法时保证结果非负。
+		if r.Intn(2) == 0 {
+			code = fmt.Sprintf("%d + %d = ", a, b)
+			answer = strconv.Itoa(a + b)
+		} else {
+			if a < b {
+				a, b = b, a
+			}
+			code = fmt.Sprintf("%d - %d = ", a, b)
+			answer = strconv.Itoa(a - b)
+		}
 	default:
 		code = randomString(textAlphabet, 4)
 		answer = code

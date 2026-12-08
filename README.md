@@ -2,7 +2,7 @@
 
 本库移植自 think-captcha（ThinkPHP）、TuuzGoWeb 与 AOSSTP8 的验证码实现，提供统一、开箱即用的 Go 版验证码类库。
 
-- 支持字母数字、中文、算术三种经典验证码
+- 支持字母数字、中文、算术（加法 / 减法）三种经典验证码
 - 支持心理视觉密码（时间积分）验证码：GIF 多帧叠加还原文字
 - 支持中文点击、滑块拼图、文字图片、GIF 动画四类独立验证码，各提供 advance / simple 两套接口
 - 支持背景图、混淆曲线、杂点干扰
@@ -21,6 +21,10 @@ go get github.com/tobycroft/TuuzCaptcha
 ### 经典静态验证码（PNG）
 
 ![经典静态验证码](doc/captcha.png)
+
+### 算术验证码（加法 / 减法）
+
+![算术验证码](doc/math.png)
 
 ### 心理视觉密码验证码（GIF，时间积分）
 
@@ -91,15 +95,19 @@ func main() {
 }
 ```
 
-**算术验证码**
+**算术验证码（加法 / 减法）**
 
 ```go
 c := captcha.New()
 c.Math = true
 
-value, key, _ := c.Generate() // value 形如 "12 + 34 = "
+value, key, _ := c.Generate() // 随机生成加法或减法算式，形如 "12 + 34 = " 或 "24 - 5 = "
+                              // 减法保证被减数不小于减数，结果非负；key 为算式答案
 png, _ := c.Create(value)
 ```
+
+> 文字验证码的 simple / advance 接口同样支持算术：`captcha.TextSimple("math")` /
+> `captcha.TextAdvance("math")`，内部也会随机生成加法或减法算式。
 
 **中文验证码**
 
@@ -262,7 +270,7 @@ c.Bg = []int{255, 255, 255}
 | Bg | [243, 251, 254] | 背景颜色 RGB |
 | ImageH / ImageW | 0 | 图片高度/宽度，0 为自动计算 |
 | Alpha | 0 | 透明度，0 不透明，127 全透明 |
-| Math | false | 是否使用算术验证码 |
+| Math | false | 是否使用算术验证码（随机生成加法或减法算式，减法结果非负） |
 | API | false | 是否采用 API 模式生成 |
 | Dynamic | false | 是否使用心理视觉密码（时间积分）验证码 |
 | UseDistort | true | 是否对文字施加波形扭曲，提升对抗截图/OCR 的能力 |

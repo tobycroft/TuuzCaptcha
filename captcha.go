@@ -50,8 +50,17 @@ func (c *Captcha) Generate() (value, key string, err error) {
 
 		x := cryptoInt(10, 30)
 		y := cryptoInt(1, 9)
-		bag = strconv.Itoa(x) + " + " + strconv.Itoa(y) + " = "
-		key = strconv.Itoa(x + y)
+		// 随机生成加法或减法算式；减法时保证被减数不小于减数，结果非负。
+		if cryptoInt(0, 1) == 0 {
+			bag = strconv.Itoa(x) + " + " + strconv.Itoa(y) + " = "
+			key = strconv.Itoa(x + y)
+		} else {
+			if x < y {
+				x, y = y, x
+			}
+			bag = strconv.Itoa(x) + " - " + strconv.Itoa(y) + " = "
+			key = strconv.Itoa(x - y)
+		}
 	} else {
 		var chars []rune
 		if c.UseZh {
