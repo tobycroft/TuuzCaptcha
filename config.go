@@ -68,7 +68,7 @@ func DefaultConfig() Config {
 		UseZh:      false,
 		ZhSet:      zhSet,
 		UseImgBg:   false,
-		FontSize:   25,
+		FontSize:   30,
 		UseCurve:   true,
 		UseNoise:   true,
 		Fontttf:    "",

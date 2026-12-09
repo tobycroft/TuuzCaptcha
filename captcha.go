@@ -199,7 +199,7 @@ func (c *Captcha) drawText(img *image.NRGBA, text []rune, face font.Face) {
 	for i, ch := range text {
 		x := int(float64(c.FontSize) * float64(i+1) * mult)
 		y := c.FontSize + randInt(10, 20)
-		angle := 0
+		angle := randInt(-12, 12)
 		if !c.Math {
 			angle = randInt(-40, 40)
 		}

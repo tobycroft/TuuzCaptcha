@@ -22,12 +22,12 @@ import (
 
 // 与 AOSSTP8 的 GifCaptcha 默认尺寸保持一致：
 //
-//	imageW = length * fontSize * 1.8 = 4 * 25 * 1.8 = 180
-//	imageH = fontSize * 2.5          = 25 * 2.5     = 62
+//	imageW = length * fontSize * 1.8 = 4 * 30 * 1.8 = 216
+//	imageH = fontSize * 2.5          = 30 * 2.5     = 75
 const (
-	textImageW = 180
-	textImageH = 62
-	fontSize   = 25
+	textImageW = 216
+	textImageH = 75
+	fontSize   = 30
 )
 
 var (
@@ -121,11 +121,12 @@ func TextImage(typ string) (*image.NRGBA, string, error) {
 			drawCharWithFace(img, ch, fontSize, r.Intn(81)-40, x, y, ink, face)
 		}
 	case "math":
-		// 算式较长，使用紧凑间距绘制且不做旋转。
+		// 算式较长，使用紧凑间距绘制；仅施加小角度旋转，兼顾辨识度与防 OCR。
+		step := int(float64(fontSize) * 0.8)
 		for i, ch := range chars {
-			x := 20 * (i + 1)
+			x := step * (i + 1)
 			y := fontSize + r.Intn(11) + 10
-			drawTTFChar(img, ch, 20, 0, x, y, ink, r)
+			drawTTFChar(img, ch, fontSize, r.Intn(25)-12, x, y, ink, r)
 		}
 	default:
 		for i, ch := range chars {
