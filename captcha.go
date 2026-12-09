@@ -481,7 +481,7 @@ func (c *Captcha) imageSize(n int) (int, int) {
 		if c.Dynamic {
 			// 心理视觉密码的文字是时间积分还原的浅灰笔画，需要更大的字号与更宽松的
 			// 字间距才能清晰辨认，同时避免字符粘连导致单帧截图轻易暴露字形。
-			w = int(float64(n)*float64(c.FontSize)*2.8 + float64(n)*float64(c.FontSize)/2)
+			w = int(float64(n)*float64(c.FontSize)*2.3 + float64(n)*float64(c.FontSize)/2)
 		} else {
 			w = int(float64(n)*float64(c.FontSize)*1.5 + float64(n)*float64(c.FontSize)/2)
 		}
@@ -489,7 +489,7 @@ func (c *Captcha) imageSize(n int) (int, int) {
 	h := c.ImageH
 	if h == 0 {
 		if c.Dynamic {
-			h = int(float64(c.FontSize) * 3.4)
+			h = int(float64(c.FontSize) * 2.6)
 		} else {
 			h = int(float64(c.FontSize) * 2.5)
 		}
@@ -575,11 +575,12 @@ func (c *Captcha) renderTextMask(value string) (*image.Gray, error) {
 	mask := image.NewGray(image.Rect(0, 0, w, h))
 	stddraw.Draw(mask, mask.Bounds(), image.NewUniform(color.White), image.Point{}, stddraw.Src)
 
-	// 心理视觉密码默认放大字号以填满画布高度，提升时间积分后浅灰文字的可读性；
-	// 不小于用户显式设置的 FontSize，并根据画布宽度自动收缩避免溢出。
+	// 心理视觉密码默认放大字号以填满画布高度（字号约为画布高度的 82%），
+	// 提升时间积分后浅灰文字的可读性；不小于用户显式设置的 FontSize，
+	// 并根据画布宽度自动收缩避免溢出。
 	size := float64(c.FontSize)
 	if c.Dynamic {
-		if target := float64(h) * 0.55; target > size {
+		if target := float64(h) * 0.82; target > size {
 			size = target
 		}
 	}
@@ -590,7 +591,7 @@ func (c *Captcha) renderTextMask(value string) (*image.Gray, error) {
 	}
 
 	// 字间距取字号的约 0.7 倍，避免字符粘连成一团，使单帧截图难以拼出字形。
-	gap := int(size * 0.7)
+	gap := int(size * 0.5)
 	measure := func() int {
 		total := -gap
 		for _, r := range runes {
