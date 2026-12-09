@@ -63,11 +63,11 @@ func main() {
 	mustWrite("math.png", png)
 
 	// 3. 心理视觉密码验证码（时间积分，GIF）
-	// demo 展示用高可见度（Visibility=0.8），让 README 中的 GIF 清晰可读；
+	// demo 展示用 Visibility=0.2（单帧约露出 1/4 文字像素），兼顾可读性与防截图隐蔽性；
 	// 生产环境留空默认值即可保持单帧不可见的防截图特性。
 	c = captcha.New()
 	c.Dynamic = true
-	c.Visibility = 0.8
+	c.Visibility = 0.2
 	v, _, err = c.Generate()
 	if err != nil {
 		panic(err)
